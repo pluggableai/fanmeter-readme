@@ -17,6 +17,7 @@ The Fanmeter plugin is the one responsible for enabling Fanmeter in any mobile a
 + [Plug-&-Play UI](#plug--play-ui)
   + [5. Add the Fanzone screen](#5-add-the-fanzone-screen)
   + [6. Open the Fanzone from your app](#6-open-the-fanzone-from-your-app)
+  + [7. Enable FanCashback (optional)](#7-enable-fancashback-optional)
 + [Build your own UI](#build-your-own-ui)
   + [5. Get the event](#5-get-the-event)
   + [6. Build your event screen](#6-build-your-event-screen)
@@ -461,6 +462,31 @@ From a button, a banner or a navbar item, open the Fanzone home:
 ```dart
 openFanzoneHome();
 ```
+
+### 7. Enable FanCashback (optional)
+
+FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera. The `WebViewController` returned by `makeController()` is already prepared to open it, so you only need to declare the camera on each platform - the plugin does not declare it, so that it does not reach the apps that do not use FanCashback:
+
+1. On Android, declare the camera permission in your app's *AndroidManifest.xml*. Declare the camera as not required too, otherwise Google Play hides your app from the devices without one:
+
+    ```xml
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    ```
+
+2. On iOS, declare the camera usage in your app's *Info.plist* - without it, iOS denies every camera request:
+
+    ```xml
+    <key>NSCameraUsageDescription</key>
+    <string>Camera access is required to scan the QR code of your invoices!</string>
+    ```
+
+You do not need to request the camera permission yourself: the first time the Fanzone opens the camera, the user is asked for it - by the plugin on Android, and by iOS itself on iOS. The WebView is only given the camera - any other request, such as the microphone, is denied.
+
+Rules to keep in mind:
+
+  * Create the controller with `makeController()` (step 5): a `WebViewController` created by your app is not prepared for the camera - on Android the page is denied it, and on iOS the camera is shown in a fullscreen player instead of the page;
+  * If your app already uses the camera elsewhere (e.g., a native scanner), make sure its *Info.plist* text also covers the invoices, as Apple reviews it.
 
 ## Build your own UI
 

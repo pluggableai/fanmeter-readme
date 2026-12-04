@@ -455,10 +455,11 @@ openFanzoneHome()
 
 FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera, which the `WebView` only opens when two things are in place:
 
-1. Declare the camera permission in your app's manifest - the SDK does not declare it, so that it does not reach the apps that do not use FanCashback:
+1. Declare the camera permission in your app's manifest - the SDK does not declare it, so that it does not reach the apps that do not use FanCashback. Declare the camera as not required too, otherwise Google Play hides your app from the devices without one:
 
     ```xml
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     ```
 
 2. Set the Fanmeter chrome client (`FanmeterWebChromeClient`) on the Fanzone's `WebView`, next to the `FanmeterWebViewClient` (step 5):
