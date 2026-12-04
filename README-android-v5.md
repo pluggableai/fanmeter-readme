@@ -17,6 +17,7 @@ The Fanmeter SDK is the one responsible for enabling Fanmeter in any mobile appl
 + [Plug-&-Play UI](#plug--play-ui)
   + [5. Add the Fanzone screen](#5-add-the-fanzone-screen)
   + [6. Open the Fanzone from your app](#6-open-the-fanzone-from-your-app)
+  + [7. Enable FanCashback (optional)](#7-enable-fancashback-optional)
 + [Build your own UI](#build-your-own-ui)
   + [5. Get the event](#5-get-the-event)
   + [6. Build your event screen](#6-build-your-event-screen)
@@ -424,6 +425,35 @@ From a button, a banner or a navbar item, open the Fanzone home:
 openFanzoneHome()
 ```
 
+### 7. Enable FanCashback (optional)
+
+FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera, which the `WebView` only opens when two things are in place:
+
+1. Declare the camera permission in your app's manifest - the SDK does not declare it, so that it does not reach the apps that do not use FanCashback:
+
+    ```xml
+    <uses-permission android:name="android.permission.CAMERA" />
+    ```
+
+2. Set the Fanmeter chrome client (`FanmeterWebChromeClient`) on the Fanzone's `WebView`, next to the `FanmeterWebViewClient` (step 5):
+
+    ```kotlin
+    import com.pluggableai.fanmeter.FanmeterWebChromeClient
+
+    // ...
+    webView.webViewClient = FanmeterWebViewClient { /* ... */ }
+    // Grants the camera to the Fanzone.
+    webView.webChromeClient = FanmeterWebChromeClient(this)
+    ```
+
+You do not need to request the camera permission yourself: the first time the Fanzone opens the camera, the SDK asks the user for it. The `WebView` is only given the camera - any other request, such as the microphone, is denied.
+
+Rules to keep in mind:
+
+  * Without the client, Android's default one denies the camera to the page, even when your app holds the permission;
+  * Pass it the `Activity` itself, which the SDK uses to ask for the camera permission;
+  * If you need a chrome client of your own (e.g., for the page loading progress or file choosers), extend `FanmeterWebChromeClient` instead of `WebChromeClient`.
+
 ## Build your own UI
 
 ### 5. Get the event
@@ -538,6 +568,7 @@ The possible `state` values are listed in the [Participation states](#participat
 | `EntryPoint.unsubscribeUserParticipationListener` | Cancels the listener of an event (or all of them). | Always 1. |
 | `FanmeterWebInterface` | The Fanmeter bridge to add to the Fanzone's `WebView`. | - |
 | `FanmeterWebViewClient` | The client the Fanzone's `WebView` must use. | - |
+| `FanmeterWebChromeClient` | The chrome client that grants the camera to the Fanzone (FanCashback). | - |
 
 ### Return codes
 

@@ -16,6 +16,7 @@ The Fanmeter SDK is the one responsible for enabling Fanmeter in any mobile appl
 + [Plug-&-Play UI](#plug--play-ui)
   + [5. Add the Fanzone screen](#5-add-the-fanzone-screen)
   + [6. Open the Fanzone from your app](#6-open-the-fanzone-from-your-app)
+  + [7. Enable FanCashback (optional)](#7-enable-fancashback-optional)
 + [Build your own UI](#build-your-own-ui)
   + [5. Get the event](#5-get-the-event)
   + [6. Build your event screen](#6-build-your-event-screen)
@@ -39,7 +40,7 @@ Both integrations start by meeting the [Requirements](#requirements) and followi
 
 ### Minimum versions
 
-This SDK requires a minimum deployment target of **iOS 13.0**. For full compatibility, be sure to use the recommended versions: **XCODE=26** (or later, as required by the App Store), **SWIFT=6.2**, and **COCOAPODS=1.16.2**.
+This SDK requires a minimum deployment target of **iOS 15.0**. For full compatibility, be sure to use the recommended versions: **XCODE=26** (or later, as required by the App Store), **SWIFT=6.2**, and **COCOAPODS=1.16.2**.
 
 ### Info.plist and capabilities
 
@@ -335,6 +336,38 @@ From a button, a banner or a navbar item, open the Fanzone home:
 Fanzone.shared.openHome()
 ```
 
+### 7. Enable FanCashback (optional)
+
+FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera, which the `WKWebView` only opens when two things are in place:
+
+1. Declare the camera usage in your app's `Info.plist` - without it, iOS denies every camera request:
+
+    ```xml
+    <key>NSCameraUsageDescription</key>
+    <string>Camera access is required to scan the QR code of your invoices!</string>
+    ```
+
+2. Prepare the configuration of the Fanzone's `WKWebView` with `FanmeterWebInterface.configure(_:)`, **before** creating it (step 5):
+
+    ```swift
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        // Lets the Fanzone show the camera inside the page.
+        FanmeterWebInterface.configure(configuration)
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        FanmeterWebInterface.attach(to: webView, onClose: onClose)
+        // ...
+    }
+    ```
+
+You do not need to request the camera permission yourself: the first time the Fanzone opens the camera, iOS asks the user for it. The `WKWebView` is only given the camera - any other request, such as the microphone, is denied.
+
+Rules to keep in mind:
+
+  * Call `configure(_:)` before creating the `WKWebView`: the configuration is copied when the WebView is created, so later changes have no effect. Without it, the iPhone shows the camera in a fullscreen player instead of the page, and the QR code is not read;
+  * `attach(to:onClose:)` sets the Fanmeter UI delegate (`FanmeterWebUIDelegate`), so the WebView does not ask for the camera a second time. It only does so when the `WKWebView` has no `uiDelegate` yet: if you need a delegate of your own, extend `FanmeterWebUIDelegate` - otherwise, the camera still works, but the user is asked twice;
+  * `FanmeterWebInterface.makeWebView()` already applies `configure(_:)`.
+
 ## Build your own UI
 
 ### 5. Get the event
@@ -431,6 +464,7 @@ The possible `state` values are listed in the [Participation states](#participat
 | `EntryPoint.unsubscribeUserParticipationListener` | Cancels the listener of an event (or all of them). | Always 1. |
 | `FanmeterWebInterface.attach(to:onClose:)` | Installs the Fanmeter bridge on your `WKWebView`. | The bridge (safe to ignore). |
 | `FanmeterWebInterface.makeWebView()` | Creates a `WKWebView` with the Fanmeter bridge installed. | The `WKWebView`. |
+| `FanmeterWebInterface.configure(_:)` | Prepares your `WKWebView`'s configuration so the Fanzone can open the camera (FanCashback). | - |
 
 ### Return codes
 
