@@ -120,19 +120,35 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 If you're using **SwiftUI**, attach this app delegate to your `App` struct via `@UIApplicationDelegateAdaptor(AppDelegate.self)`.
 
-You are also **required to subscribe the user to a FCM topic** so that the user can receive Fanmeter notifications. This can be done in the FCM delegate, which also receives the user's FCM token (to pass as `fcmToken` in step 3) - it fires at each app startup and whenever a new token is generated:
+You are also **required to subscribe the user to FCM topics** so that the user can receive Fanmeter notifications. Each team has its own topic, named `fan_of_the_match_` followed by the team's code (the list of your teams' topics is provided by Pluggable), and a user only receives the Fan of the Match notifications of the topics they are subscribed to:
+
+  * **Single-team app**: subscribe every user to that team's topic;
+  * **Multi-team app** (e.g. a league or a multi-sport club): subscribe the user to a team's topic when they pick that team in your app, and unsubscribe when they drop it.
+
+This can be done, for example, in the FCM delegate, which also receives the user's FCM token (to pass as `fcmToken` in step 3) - it fires at each app startup and whenever a new token is generated:
 
 ```swift
 extension AppDelegate: MessagingDelegate {
 
     func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         NSLog("TOKEN is: \(String(describing: fcmToken))")
-        // Subscribe to a topic.
-        Messaging.messaging().subscribe(toTopic: "football_senior") { _ in
-            NSLog("Subscribed to topic: football_senior!")
+        // The topics of the teams the user picked in your app, from the list
+        // provided by Pluggable.
+        let pickedTeamTopics = ["fan_of_the_match_TEAM_A", "fan_of_the_match_TEAM_B"]
+        // Subscribe to the topic of each team the user picked.
+        for topic in pickedTeamTopics {
+            Messaging.messaging().subscribe(toTopic: topic) { _ in
+                NSLog("Subscribed to topic: \(topic)!")
+            }
         }
     }
 }
+```
+
+And unsubscribe when the user drops a team:
+
+```swift
+Messaging.messaging().unsubscribe(fromTopic: "fan_of_the_match_TEAM_A")
 ```
 
 Fanmeter notifications may carry an image. To display it, add a **Notification Service Extension**, as described in [Firebase's documentation](https://firebase.google.com/docs/cloud-messaging/ios/send-image).
@@ -239,6 +255,15 @@ Fanzone is Pluggable's web-based activation interface - it is the view you prese
   * `https://data.fanofthematch.ai/fanzone/` - the **Fanzone home**, opened from your app itself (a button, a banner, a navbar item);
   * `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID` - the **Fan of the Match activation for one event**, opened from a tapped Fanmeter notification, using the event id that `execute` returned.
 
+Both URLs take two query parameters:
+
+  * `lang` (required), the language the Fanzone is shown in - `pt`, `en` or `es`;
+  * `companyTeamId`, the team the Fanzone is opened with, using **your own id** for that team (the one your app already uses) - Pluggable maps it to the right content:
+    * **Single-team app**: not needed - the Fanzone opens with your team;
+    * **Multi-team app** (e.g. a league or a multi-sport club): required - pass the team the user picked in your app (the same one whose topic they are subscribed to, see step 2).
+
+For example, `https://data.fanofthematch.ai/fanzone/?lang=en&companyTeamId=YOUR_TEAM_ID` or `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID&lang=en&companyTeamId=YOUR_TEAM_ID`. The auth token always goes in the header, never in the URL.
+
 ```swift
 import SwiftUI
 import WebKit
@@ -271,6 +296,11 @@ final class Fanzone: ObservableObject {
 
     static let shared = Fanzone()
     static let FANZONE_URL = "https://data.fanofthematch.ai/fanzone/"
+    // The language and the team the Fanzone is opened with (the team is only
+    // needed in a multi-team app - drop it from FANZONE_PARAMS otherwise).
+    static let FANZONE_LANG = "en"
+    static let FANZONE_COMPANY_TEAM_ID = "YOUR_TEAM_ID"
+    static let FANZONE_PARAMS = "lang=\(FANZONE_LANG)&companyTeamId=\(FANZONE_COMPANY_TEAM_ID)"
 
     // The token returned by initialize.
     var authToken: String?
@@ -279,12 +309,12 @@ final class Fanzone: ObservableObject {
 
     // From a button/banner/navbar: the Fanzone home.
     func openHome() {
-        open(Fanzone.FANZONE_URL)
+        open("\(Fanzone.FANZONE_URL)?\(Fanzone.FANZONE_PARAMS)")
     }
 
     // From a tapped notification: the FOTM activation of the event execute returned.
     func openEvent(_ eventId: Int) {
-        open("\(Fanzone.FANZONE_URL)fotm?eventId=\(eventId)")
+        open("\(Fanzone.FANZONE_URL)fotm?eventId=\(eventId)&\(Fanzone.FANZONE_PARAMS)")
     }
 
     private func open(_ address: String) {

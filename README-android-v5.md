@@ -146,13 +146,25 @@ private fun askNotificationPermission() {
 }
 ```
 
-You are also **required to subscribe the user to a FCM topic** so that the user can receive Fanmeter notifications. This can be done, for example, in your main activity, where you can also get the user's FCM token (to pass as `fcmToken` in step 3) - to know when it changes, override `onNewToken` in your `FirebaseMessagingService` (step 4):
+You are also **required to subscribe the user to FCM topics** so that the user can receive Fanmeter notifications. Each team has its own topic, named `fan_of_the_match_` followed by the team's code (the list of your teams' topics is provided by Pluggable), and a user only receives the Fan of the Match notifications of the topics they are subscribed to:
+
+  * **Single-team app**: subscribe every user to that team's topic;
+  * **Multi-team app** (e.g. a league or a multi-sport club): subscribe the user to a team's topic when they pick that team in your app, and unsubscribe when they drop it.
+
+This can be done, for example, in your main activity, where you can also get the user's FCM token (to pass as `fcmToken` in step 3) - to know when it changes, override `onNewToken` in your `FirebaseMessagingService` (step 4):
 
 ```kotlin
-// Subscribe to a topic.
-Firebase.messaging.subscribeToTopic("football_senior").addOnCompleteListener { task ->
-    Log.d(TAG, "Subscribed to topic football_senior: ${task.isSuccessful}")
+// The topics of the teams the user picked in your app, from the list
+// provided by Pluggable.
+val pickedTeamTopics = listOf("fan_of_the_match_TEAM_A", "fan_of_the_match_TEAM_B")
+// Subscribe to the topic of each team the user picked.
+pickedTeamTopics.forEach { topic ->
+    Firebase.messaging.subscribeToTopic(topic).addOnCompleteListener { task ->
+        Log.d(TAG, "Subscribed to topic $topic: ${task.isSuccessful}")
+    }
 }
+// And unsubscribe when the user drops a team.
+Firebase.messaging.unsubscribeFromTopic("fan_of_the_match_TEAM_A")
 
 // Get user's FCM token.
 FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
@@ -337,6 +349,15 @@ Fanzone is Pluggable's web-based activation interface - it is the view you prese
   * `https://data.fanofthematch.ai/fanzone/` - the **Fanzone home**, opened from your app itself (a button, a banner, a navbar item);
   * `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID` - the **Fan of the Match activation for one event**, opened from a tapped Fanmeter notification, using the event id that `execute` returned.
 
+Both URLs take two query parameters:
+
+  * `lang` (required), the language the Fanzone is shown in - `pt`, `en` or `es`;
+  * `companyTeamId`, the team the Fanzone is opened with, using **your own id** for that team (the one your app already uses) - Pluggable maps it to the right content:
+    * **Single-team app**: not needed - the Fanzone opens with your team;
+    * **Multi-team app** (e.g. a league or a multi-sport club): required - pass the team the user picked in your app (the same one whose topic they are subscribed to, see step 2).
+
+For example, `https://data.fanofthematch.ai/fanzone/?lang=en&companyTeamId=YOUR_TEAM_ID` or `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID&lang=en&companyTeamId=YOUR_TEAM_ID`. The auth token always goes in the header, never in the URL.
+
 ```kotlin
 import android.os.Bundle
 import android.webkit.WebView
@@ -348,6 +369,11 @@ class FanzoneActivity : ComponentActivity() {
 
     companion object {
         const val FANZONE_URL = "https://data.fanofthematch.ai/fanzone/"
+        // The language and the team the Fanzone is opened with (the team is only
+        // needed in a multi-team app - drop it from FANZONE_PARAMS otherwise).
+        const val FANZONE_LANG = "en"
+        const val FANZONE_COMPANY_TEAM_ID = "YOUR_TEAM_ID"
+        const val FANZONE_PARAMS = "lang=$FANZONE_LANG&companyTeamId=$FANZONE_COMPANY_TEAM_ID"
         const val EXTRA_URL = "url"
         const val EXTRA_TOKEN = "token"
     }
@@ -367,7 +393,7 @@ class FanzoneActivity : ComponentActivity() {
         webView.addJavascriptInterface(FanmeterWebInterface(this, webView), "FanmeterBridge")
         // 3. Load the Fanzone URL, passing the token returned by initialize.
         val headers = mapOf("Authorization" to "Bearer ${intent.getStringExtra(EXTRA_TOKEN) ?: ""}")
-        webView.loadUrl(intent.getStringExtra(EXTRA_URL) ?: FANZONE_URL, headers)
+        webView.loadUrl(intent.getStringExtra(EXTRA_URL) ?: "$FANZONE_URL?$FANZONE_PARAMS", headers)
         setContentView(webView)
         this.webView = webView
     }
@@ -403,9 +429,9 @@ private fun openFanzone(url: String) {
 }
 
 // From a button/banner/navbar: the Fanzone home.
-private fun openFanzoneHome() = openFanzone(FanzoneActivity.FANZONE_URL)
+private fun openFanzoneHome() = openFanzone("${FanzoneActivity.FANZONE_URL}?${FanzoneActivity.FANZONE_PARAMS}")
 // From a tapped notification: the FOTM activation of the event execute returned.
-private fun openFanzoneForEvent(eventId: Long) = openFanzone("${FanzoneActivity.FANZONE_URL}fotm?eventId=$eventId")
+private fun openFanzoneForEvent(eventId: Long) = openFanzone("${FanzoneActivity.FANZONE_URL}fotm?eventId=$eventId&${FanzoneActivity.FANZONE_PARAMS}")
 ```
 
 Rules to keep in mind:
