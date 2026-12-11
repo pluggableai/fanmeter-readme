@@ -25,6 +25,7 @@ The Fanmeter plugin is the one responsible for enabling Fanmeter in any mobile a
   + [Methods](#methods)
   + [Return codes](#return-codes)
   + [Participation states](#participation-states)
+  + [Notification payloads](#notification-payloads)
 
 ## Overview
 
@@ -237,6 +238,8 @@ Additional parameter:
   * FANMETER_LOG, enables additional logging.
 
 ### 4. Handle Fanmeter notifications
+
+Fanmeter notifications reach your app through FCM with a `notification` block (title, body and image) and a `data` block. They are recognized by the `pluggable_event_id_key` key in the `data` block: pass the `data` block of those to the SDK, as shown below, and handle any other notification of your app as you already do. Example payloads are in the [Notification payloads](#notification-payloads) reference.
 
 This library exposes two methods to handle Fanmeter notifications, that must be called as demonstrated below:
   * `execute`, processes a tapped Fanmeter notification and returns the event the user should be directed to;
@@ -612,5 +615,46 @@ The `subscribeUserParticipationListener` listener can return the following statu
   * 3: User has GPS disabled;
   * 4: User is out of venue;
   * 5: Unknown GPS coordinates.
+
+### Notification payloads
+
+These are examples of the Fanmeter notifications, as FCM HTTP v1 messages. Your app only needs the `data` block, which it passes to the SDK as described in step 4 - besides `pluggable_event_id_key`, which tells a Fanmeter notification apart, it does not need to read any of its keys. Every `data` value is a string, and `pluggable_img_key` only comes when the notification has an image.
+
+The notification that announces the **start of an event**. It is sent to the team's topic (see step 2) and is the only one with `pluggable_start_event_key`, the start of the event in UTC (`YYYY-MM-DD HH:MM:SS`):
+
+```json
+{
+  "message": {
+    "topic": "fan_of_the_match_TEAM_A",
+    "notification": {
+      "title": "FAN OF THE MATCH",
+      "body": "The match is about to start! Join in and show your support.",
+      "image": "https://.../image.png"
+    },
+    "data": {
+      "pluggable_event_id_key": "1234",
+      "pluggable_title_key": "FAN OF THE MATCH",
+      "pluggable_body_key": "The match is about to start! Join in and show your support.",
+      "pluggable_img_key": "https://.../image.png",
+      "pluggable_start_event_key": "2026-12-13 20:30:00"
+    },
+    "android": { "priority": "high", "collapse_key": "is_to_collapse", "ttl": "300s" },
+    "apns": {
+      "headers": { "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": "is_to_collapse" },
+      "payload": { "aps": { "mutable-content": 1, "content-available": 1, "sound": "default" } }
+    }
+  }
+}
+```
+
+**Any other Fanmeter notification**, such as the final results of an event, carries only the event and the content in its `data` block. It is usually sent to the user's FCM token rather than to a topic, so it only reaches the user if your app passes `fcmToken` in step 3:
+
+```json
+"data": {
+  "pluggable_event_id_key": "1234",
+  "pluggable_title_key": "The results are in!",
+  "pluggable_body_key": "Check your position in the FAN OF THE MATCH."
+}
+```
 
 For more info visit [our website](https://pluggableai.xyz/) or give us feedback to <info@pluggableai.xyz>.
