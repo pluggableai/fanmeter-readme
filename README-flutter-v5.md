@@ -17,6 +17,7 @@ The Fanmeter plugin is the one responsible for enabling Fanmeter in any mobile a
 + [Plug-&-Play UI](#plug--play-ui)
   + [5. Add the Fanzone screen](#5-add-the-fanzone-screen)
   + [6. Open the Fanzone from your app](#6-open-the-fanzone-from-your-app)
+  + [7. Enable FanCashback (optional)](#7-enable-fancashback-optional)
 + [Build your own UI](#build-your-own-ui)
   + [5. Get the event](#5-get-the-event)
   + [6. Build your event screen](#6-build-your-event-screen)
@@ -25,6 +26,7 @@ The Fanmeter plugin is the one responsible for enabling Fanmeter in any mobile a
   + [Methods](#methods)
   + [Return codes](#return-codes)
   + [Participation states](#participation-states)
+  + [Notification payloads](#notification-payloads)
 
 ## Overview
 
@@ -220,6 +222,8 @@ Additional parameter:
 + `log`, enables additional logging.
 
 ### 4. Handle Fanmeter notifications
+
+Fanmeter notifications reach your app through FCM with a `notification` block (title, body and image) and a `data` block. They are recognized by the `pluggable_event_id_key` key in the `data` block: pass the `data` block of those to the SDK, as shown below, and handle any other notification of your app as you already do. Example payloads are in the [Notification payloads](#notification-payloads) reference.
 
 This library exposes two methods to handle Fanmeter notifications, that must be called as demonstrated below:
 
@@ -462,6 +466,31 @@ From a button, a banner or a navbar item, open the Fanzone home:
 openFanzoneHome();
 ```
 
+### 7. Enable FanCashback (optional)
+
+FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera. The `WebViewController` returned by `makeController()` is already prepared to open it, so you only need to declare the camera on each platform - the plugin does not declare it, so that it does not reach the apps that do not use FanCashback:
+
+1. On Android, declare the camera permission in your app's *AndroidManifest.xml*. Declare the camera as not required too, otherwise Google Play hides your app from the devices without one:
+
+    ```xml
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    ```
+
+2. On iOS, declare the camera usage in your app's *Info.plist* - without it, iOS denies every camera request:
+
+    ```xml
+    <key>NSCameraUsageDescription</key>
+    <string>Camera access is required to scan the QR code of your invoices!</string>
+    ```
+
+You do not need to request the camera permission yourself: the first time the Fanzone opens the camera, the user is asked for it - by the plugin on Android, and by iOS itself on iOS. The WebView is only given the camera - any other request, such as the microphone, is denied.
+
+Rules to keep in mind:
+
+  * Create the controller with `makeController()` (step 5): a `WebViewController` created by your app is not prepared for the camera - on Android the page is denied it, and on iOS the camera is shown in a fullscreen player instead of the page;
+  * If your app already uses the camera elsewhere (e.g., a native scanner), make sure its *Info.plist* text also covers the invoices, as Apple reviews it.
+
 ## Build your own UI
 
 ### 5. Get the event
@@ -591,5 +620,46 @@ The `subscribeUserParticipationListener` listener can return the following statu
 + 3: User has GPS disabled;
 + 4: User is out of venue;
 + 5: Unknown GPS coordinates.
+
+### Notification payloads
+
+These are examples of the Fanmeter notifications, as FCM HTTP v1 messages. Your app only needs the `data` block, which it passes to the SDK as described in step 4 - besides `pluggable_event_id_key`, which tells a Fanmeter notification apart, it does not need to read any of its keys. Every `data` value is a string, and `pluggable_img_key` only comes when the notification has an image.
+
+The notification that announces the **start of an event**. It is sent to the team's topic (see step 2) and is the only one with `pluggable_start_event_key`, the start of the event in UTC (`YYYY-MM-DD HH:MM:SS`):
+
+```json
+{
+  "message": {
+    "topic": "fan_of_the_match_TEAM_A",
+    "notification": {
+      "title": "FAN OF THE MATCH",
+      "body": "The match is about to start! Join in and show your support.",
+      "image": "https://.../image.png"
+    },
+    "data": {
+      "pluggable_event_id_key": "1234",
+      "pluggable_title_key": "FAN OF THE MATCH",
+      "pluggable_body_key": "The match is about to start! Join in and show your support.",
+      "pluggable_img_key": "https://.../image.png",
+      "pluggable_start_event_key": "2026-12-13 20:30:00"
+    },
+    "android": { "priority": "high", "collapse_key": "is_to_collapse", "ttl": "300s" },
+    "apns": {
+      "headers": { "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": "is_to_collapse" },
+      "payload": { "aps": { "mutable-content": 1, "content-available": 1, "sound": "default" } }
+    }
+  }
+}
+```
+
+**Any other Fanmeter notification**, such as the final results of an event, carries only the event and the content in its `data` block. It is usually sent to the user's FCM token rather than to a topic, so it only reaches the user if your app passes `fcmToken` in step 3:
+
+```json
+"data": {
+  "pluggable_event_id_key": "1234",
+  "pluggable_title_key": "The results are in!",
+  "pluggable_body_key": "Check your position in the FAN OF THE MATCH."
+}
+```
 
 For more info visit [our website](https://fanofthematch.ai/) or give us feedback to <info@pluggableai.xyz>.

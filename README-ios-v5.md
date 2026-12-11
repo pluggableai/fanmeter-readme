@@ -16,6 +16,7 @@ The Fanmeter SDK is the one responsible for enabling Fanmeter in any mobile appl
 + [Plug-&-Play UI](#plug--play-ui)
   + [5. Add the Fanzone screen](#5-add-the-fanzone-screen)
   + [6. Open the Fanzone from your app](#6-open-the-fanzone-from-your-app)
+  + [7. Enable FanCashback (optional)](#7-enable-fancashback-optional)
 + [Build your own UI](#build-your-own-ui)
   + [5. Get the event](#5-get-the-event)
   + [6. Build your event screen](#6-build-your-event-screen)
@@ -39,7 +40,7 @@ Both integrations start by meeting the [Requirements](#requirements) and followi
 
 ### Minimum versions
 
-This SDK requires a minimum deployment target of **iOS 13.0**. For full compatibility, be sure to use the recommended versions: **XCODE=26** (or later, as required by the App Store), **SWIFT=6.2**, and **COCOAPODS=1.16.2**.
+This SDK requires a minimum deployment target of **iOS 15.0**. For full compatibility, be sure to use the recommended versions: **XCODE=26** (or later, as required by the App Store), **SWIFT=6.2**, and **COCOAPODS=1.16.2**.
 
 ### Info.plist and capabilities
 
@@ -119,19 +120,35 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 If you're using **SwiftUI**, attach this app delegate to your `App` struct via `@UIApplicationDelegateAdaptor(AppDelegate.self)`.
 
-You are also **required to subscribe the user to a FCM topic** so that the user can receive Fanmeter notifications. This can be done in the FCM delegate, which also receives the user's FCM token (to pass as `fcmToken` in step 3) - it fires at each app startup and whenever a new token is generated:
+You are also **required to subscribe the user to FCM topics** so that the user can receive Fanmeter notifications. Each team has its own topic, named `fan_of_the_match_` followed by the team's code (the list of your teams' topics is provided by Pluggable), and a user only receives the Fan of the Match notifications of the topics they are subscribed to:
+
+  * **Single-team app**: subscribe every user to that team's topic;
+  * **Multi-team app** (e.g. a league or a multi-sport club): subscribe the user to a team's topic when they pick that team in your app, and unsubscribe when they drop it.
+
+This can be done, for example, in the FCM delegate, which also receives the user's FCM token (to pass as `fcmToken` in step 3) - it fires at each app startup and whenever a new token is generated:
 
 ```swift
 extension AppDelegate: MessagingDelegate {
 
     func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         NSLog("TOKEN is: \(String(describing: fcmToken))")
-        // Subscribe to a topic.
-        Messaging.messaging().subscribe(toTopic: "football_senior") { _ in
-            NSLog("Subscribed to topic: football_senior!")
+        // The topics of the teams the user picked in your app, from the list
+        // provided by Pluggable.
+        let pickedTeamTopics = ["fan_of_the_match_TEAM_A", "fan_of_the_match_TEAM_B"]
+        // Subscribe to the topic of each team the user picked.
+        for topic in pickedTeamTopics {
+            Messaging.messaging().subscribe(toTopic: topic) { _ in
+                NSLog("Subscribed to topic: \(topic)!")
+            }
         }
     }
 }
+```
+
+And unsubscribe when the user drops a team:
+
+```swift
+Messaging.messaging().unsubscribe(fromTopic: "fan_of_the_match_TEAM_A")
 ```
 
 Fanmeter notifications may carry an image. To display it, add a **Notification Service Extension**, as described in [Firebase's documentation](https://firebase.google.com/docs/cloud-messaging/ios/send-image).
@@ -238,6 +255,15 @@ Fanzone is Pluggable's web-based activation interface - it is the view you prese
   * `https://data.fanofthematch.ai/fanzone/` - the **Fanzone home**, opened from your app itself (a button, a banner, a navbar item);
   * `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID` - the **Fan of the Match activation for one event**, opened from a tapped Fanmeter notification, using the event id that `execute` returned.
 
+Both URLs take two query parameters:
+
+  * `lang` (required), the language the Fanzone is shown in - `pt`, `en` or `es`;
+  * `companyTeamId`, the team the Fanzone is opened with, using **your own id** for that team (the one your app already uses) - Pluggable maps it to the right content:
+    * **Single-team app**: not needed - the Fanzone opens with your team;
+    * **Multi-team app** (e.g. a league or a multi-sport club): required - pass the team the user picked in your app (the same one whose topic they are subscribed to, see step 2).
+
+For example, `https://data.fanofthematch.ai/fanzone/?lang=en&companyTeamId=YOUR_TEAM_ID` or `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID&lang=en&companyTeamId=YOUR_TEAM_ID`. The auth token always goes in the header, never in the URL.
+
 ```swift
 import SwiftUI
 import WebKit
@@ -270,6 +296,11 @@ final class Fanzone: ObservableObject {
 
     static let shared = Fanzone()
     static let FANZONE_URL = "https://data.fanofthematch.ai/fanzone/"
+    // The language and the team the Fanzone is opened with (the team is only
+    // needed in a multi-team app - drop it from FANZONE_PARAMS otherwise).
+    static let FANZONE_LANG = "en"
+    static let FANZONE_COMPANY_TEAM_ID = "YOUR_TEAM_ID"
+    static let FANZONE_PARAMS = "lang=\(FANZONE_LANG)&companyTeamId=\(FANZONE_COMPANY_TEAM_ID)"
 
     // The token returned by initialize.
     var authToken: String?
@@ -278,12 +309,12 @@ final class Fanzone: ObservableObject {
 
     // From a button/banner/navbar: the Fanzone home.
     func openHome() {
-        open(Fanzone.FANZONE_URL)
+        open("\(Fanzone.FANZONE_URL)?\(Fanzone.FANZONE_PARAMS)")
     }
 
     // From a tapped notification: the FOTM activation of the event execute returned.
     func openEvent(_ eventId: Int) {
-        open("\(Fanzone.FANZONE_URL)fotm?eventId=\(eventId)")
+        open("\(Fanzone.FANZONE_URL)fotm?eventId=\(eventId)&\(Fanzone.FANZONE_PARAMS)")
     }
 
     private func open(_ address: String) {
@@ -334,6 +365,38 @@ From a button, a banner or a navbar item, open the Fanzone home:
 ```swift
 Fanzone.shared.openHome()
 ```
+
+### 7. Enable FanCashback (optional)
+
+FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera, which the `WKWebView` only opens when two things are in place:
+
+1. Declare the camera usage in your app's `Info.plist` - without it, iOS denies every camera request:
+
+    ```xml
+    <key>NSCameraUsageDescription</key>
+    <string>Camera access is required to scan the QR code of your invoices!</string>
+    ```
+
+2. Prepare the configuration of the Fanzone's `WKWebView` with `FanmeterWebInterface.configure(_:)`, **before** creating it (step 5):
+
+    ```swift
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        // Lets the Fanzone show the camera inside the page.
+        FanmeterWebInterface.configure(configuration)
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        FanmeterWebInterface.attach(to: webView, onClose: onClose)
+        // ...
+    }
+    ```
+
+You do not need to request the camera permission yourself: the first time the Fanzone opens the camera, iOS asks the user for it. The `WKWebView` is only given the camera - any other request, such as the microphone, is denied.
+
+Rules to keep in mind:
+
+  * Call `configure(_:)` before creating the `WKWebView`: the configuration is copied when the WebView is created, so later changes have no effect. Without it, the iPhone shows the camera in a fullscreen player instead of the page, and the QR code is not read;
+  * `attach(to:onClose:)` sets the Fanmeter UI delegate (`FanmeterWebUIDelegate`), so the WebView does not ask for the camera a second time. It only does so when the `WKWebView` has no `uiDelegate` yet: if you need a delegate of your own, extend `FanmeterWebUIDelegate` - otherwise, the camera still works, but the user is asked twice;
+  * `FanmeterWebInterface.makeWebView()` already applies `configure(_:)`.
 
 ## Build your own UI
 
@@ -431,6 +494,7 @@ The possible `state` values are listed in the [Participation states](#participat
 | `EntryPoint.unsubscribeUserParticipationListener` | Cancels the listener of an event (or all of them). | Always 1. |
 | `FanmeterWebInterface.attach(to:onClose:)` | Installs the Fanmeter bridge on your `WKWebView`. | The bridge (safe to ignore). |
 | `FanmeterWebInterface.makeWebView()` | Creates a `WKWebView` with the Fanmeter bridge installed. | The `WKWebView`. |
+| `FanmeterWebInterface.configure(_:)` | Prepares your `WKWebView`'s configuration so the Fanzone can open the camera (FanCashback). | - |
 
 ### Return codes
 
