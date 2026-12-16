@@ -23,6 +23,7 @@ The Fanmeter SDK is the one responsible for enabling Fanmeter in any mobile appl
   + [7. Listen to the user's participation (optional)](#7-listen-to-the-users-participation-optional)
 + [Reference](#reference)
   + [Methods](#methods)
+  + [Callback threads](#callback-threads)
   + [Return codes](#return-codes)
   + [Participation states](#participation-states)
 
@@ -56,15 +57,15 @@ Add the **Background Modes** capability and enable **Location Updates**. Additio
 <key>NSLocationTemporaryUsageDescriptionDictionary</key>
 <dict>
     <key>PreciseLocationRequired</key>
-    <string>Access to precise location is required during Fanmeter events!</string>
+    <string>Your precise location is needed while you take part in a Fan of the Match event, to measure your engagement.</string>
 </dict>
 <key>NSLocationAlwaysUsageDescription</key>
-<string>Location access is required to participate in Fanmeter events!</string>
+<string>Your location is used while you take part in a Fan of the Match event, to measure your engagement.</string>
 <key>NSLocationWhenInUseUsageDescription</key>
-<string>Location access is required to participate in Fanmeter events!</string>
+<string>Your location is used while you take part in a Fan of the Match event, to measure your engagement.</string>
 ```
 
-Location permission is necessary for fans to participate in geo-restricted events, but you do not need to request it yourself: whenever a service is started, the SDK asks the user for the location permission and, if only the approximate location was granted, for the precise one (using the `PreciseLocationRequired` key above). Push notification permission, on the other hand, must be requested by your app (see [step 2](#2-set-up-push-notifications)).
+Location permission is necessary for fans to participate in any Fanmeter event, but you do not need to request it yourself: whenever a service is started, the SDK asks the user for the location permission and, if only the approximate location was granted, for the precise one (using the `PreciseLocationRequired` key above). Push notification permission, on the other hand, must be requested by your app (see [step 2](#2-set-up-push-notifications)).
 
 ## Getting Started
 
@@ -157,7 +158,7 @@ Fanmeter notifications may carry an image. To display it, add a **Notification S
 
 ### 3. Initialize the SDK
 
-The `initialize` method is responsible for initializing the SDK and must be invoked before using any other method (a possible approach is to invoke it as soon as the app finishes launching). It returns, in its callback, an auth token on success, or nil otherwise.
+The `initialize` method is responsible for initializing the SDK and must be invoked before using any other method (a possible approach is to invoke it as soon as the app finishes launching). It returns, in its callback, an auth token on success, or nil otherwise. The callback runs on the main thread (see [Callback threads](#callback-threads)).
 
 ```swift
 import fanmeter_sdk_ios
@@ -495,6 +496,12 @@ The possible `state` values are listed in the [Participation states](#participat
 | `FanmeterWebInterface.attach(to:onClose:)` | Installs the Fanmeter bridge on your `WKWebView`. | The bridge (safe to ignore). |
 | `FanmeterWebInterface.makeWebView()` | Creates a `WKWebView` with the Fanmeter bridge installed. | The `WKWebView`. |
 | `FanmeterWebInterface.configure(_:)` | Prepares your `WKWebView`'s configuration so the Fanzone can open the camera (FanCashback). | - |
+
+### Callback threads
+
+Since version 5.1.2, the callbacks of `initialize`, `execute`, `getEventData`, `startService`, `stopService` and `subscribeUserParticipationListener` always run on the main thread, so you can update your UI (or any `@MainActor` state, in Swift 6) directly from them. The callbacks of `isServiceRunning` and `unsubscribeUserParticipationListener` run before the method returns, on the thread that called it.
+
+In earlier versions, some callbacks may run on a background thread, which crashes Swift 6 apps that touch `@MainActor` state inside them. Move that code to the main thread with `DispatchQueue.main.async { ... }`.
 
 ### Return codes
 
