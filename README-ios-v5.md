@@ -15,6 +15,8 @@ The Fanmeter SDK is the one responsible for enabling Fanmeter in any mobile appl
   + [4. Handle Fanmeter notifications](#4-handle-fanmeter-notifications)
 + [Plug-&-Play UI](#plug--play-ui)
   + [5. Add the Fanzone screen](#5-add-the-fanzone-screen)
+    + [Option 1: the SDK loads the Fanzone](#option-1-the-sdk-loads-the-fanzone)
+    + [Option 2: your app loads the Fanzone](#option-2-your-app-loads-the-fanzone)
   + [6. Open the Fanzone from your app](#6-open-the-fanzone-from-your-app)
   + [7. Enable FanCashback (optional)](#7-enable-fancashback-optional)
 + [Build your own UI](#build-your-own-ui)
@@ -41,7 +43,7 @@ Both integrations start by meeting the [Requirements](#requirements) and followi
 
 ### Minimum versions
 
-This SDK requires a minimum deployment target of **iOS 15.0**. For full compatibility, be sure to use the recommended versions: **XCODE=26** (or later, as required by the App Store), **SWIFT=6.2**, and **COCOAPODS=1.16.2**.
+This SDK requires a minimum deployment target of **iOS 15.0**. For full compatibility, be sure to use the recommended versions: **XCODE=26** (or later, as required by the App Store) and **SWIFT=6.2**.
 
 ### Info.plist and capabilities
 
@@ -73,13 +75,21 @@ Location permission is necessary for fans to participate in any Fanmeter event, 
 
 There are two approaches to include the SDK in your app:
 
-1. Using [CocoaPods](https://cocoapods.org/pods/fanmeter_sdk_ios), by adding the SDK to your `Podfile` (check which version is the latest) and running `pod install`:
+1. Using Swift Package Manager. In Xcode, go to **File > Add Package Dependencies...** and enter the SDK repository URL (check which version is the latest):
 
-    ```ruby
-    pod 'fanmeter_sdk_ios', '~> 5.0.1'
+    ```
+    https://github.com/pluggableai/fanmeter-sdk-ios-pod
     ```
 
-2. Using the XCFramework file containing the Fanmeter SDK (the link is made available by your account manager). In Xcode, go to your project main page, select the desired target, and in the **General** tab scroll down to **Frameworks, Libraries, and Embedded Content**. There, add the framework file, selecting the option **Embed & Sign**.
+    Or, in your `Package.swift`:
+
+    ```swift
+    .package(url: "https://github.com/pluggableai/fanmeter-sdk-ios-pod", from: "5.2.0")
+    ```
+
+2. Using the XCFramework file containing the Fanmeter SDK (the link can be made available by your account manager). In Xcode, go to your project main page, select the desired target, and in the **General** tab scroll down to **Frameworks, Libraries, and Embedded Content**. There, add the framework file, selecting the option **Embed & Sign**.
+
+**NOTE**: CocoaPods is no longer supported. 5.0.1 is the last version available through CocoaPods, and it does not have `FanmeterWebInterface.configure(_:)` (step 7) nor `FanzoneView` (step 5). Use Swift Package Manager for 5.1.0 and later.
 
 **NOTE**: If the build fails with a sandbox error, set the **ENABLE_USER_SCRIPT_SANDBOXING** build setting of your project to **No**.
 
@@ -131,7 +141,9 @@ This can be done, for example, in the FCM delegate, which also receives the user
 ```swift
 extension AppDelegate: MessagingDelegate {
 
-    func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
+    // `nonisolated`, as Firebase does not state the thread it calls this method on
+    // (required by Swift 6).
+    nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         NSLog("TOKEN is: \(String(describing: fcmToken))")
         // The topics of the teams the user picked in your app, from the list
         // provided by Pluggable.
@@ -189,8 +201,8 @@ EntryPoint.initialize(
     log: FANMETER_LOG
 ) { token in
     NSLog("EntryPoint.initialize: \(String(describing: token))")
-    // Plug-&-Play UI: keep the auth token where the Fanzone view can reach it, since the
-    // Fanzone (step 5) needs it to load its page.
+    // Plug-&-Play UI, Option 2 of step 5: keep the auth token where the Fanzone view can
+    // reach it, since your app loads the Fanzone page with it. Option 1 does not need it.
     Fanzone.shared.authToken = token
 }
 ```
@@ -216,8 +228,9 @@ The `execute` method is called when a Fanmeter notification is tapped - whether 
 ```swift
 extension AppDelegate: UNUserNotificationCenterDelegate {
 
-    // Called when the user taps a notification.
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+    // Called when the user taps a notification. `nonisolated`, as iOS does not state the
+    // thread it calls these methods on (required by Swift 6).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let userInfo = response.notification.request.content.userInfo
         EntryPoint.execute(notificationData: userInfo) { code, eventId in
             NSLog("EntryPoint.execute: \(String(describing: code)), \(String(describing: eventId))")
@@ -225,14 +238,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             // is responsible for opening the screen of that event.
             if let eventId = eventId {
                 // Plug-&-Play UI (step 5). In the Build your own UI, open your own event screen instead.
-                Fanzone.shared.openEvent(eventId)
+                DispatchQueue.main.async {
+                    Fanzone.shared.open(eventId: eventId)
+                }
             }
         }
         completionHandler()
     }
 
     // Called when a notification arrives while the app is in the foreground.
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         if #available(iOS 14.0, *) {
             completionHandler([.banner, .list, .sound])
         } else {
@@ -251,35 +266,146 @@ The possible `code` values are listed in the [Return codes](#return-codes).
 
 ### 5. Add the Fanzone screen
 
-Fanzone is Pluggable's web-based activation interface - it is the view you present to your fans. Show it in a `WKWebView` with the Fanmeter JavaScript bridge installed (`FanmeterWebInterface`), loading it with the auth token returned by `initialize` (as an `Authorization: Bearer` header). There are two URLs to open, depending on how the user got there:
+Fanzone is Pluggable's web-based activation interface - it is the view you present to your fans. It opens on one of two pages, depending on how the user got there:
 
-  * `https://data.fanofthematch.ai/fanzone/` - the **Fanzone home**, opened from your app itself (a button, a banner, a navbar item);
-  * `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID` - the **Fan of the Match activation for one event**, opened from a tapped Fanmeter notification, using the event id that `execute` returned.
+  * the **Fanzone home**, opened from your app itself (from a button, a banner and/or a navbar item);
+  * the **Fan of the Match page**, opened from a tapped Fanmeter notification, using the event id that `execute` returned.
 
-Both URLs take two query parameters:
+On both pages, you set:
 
-  * `lang` (required), the language the Fanzone is shown in - `pt`, `en` or `es`;
-  * `companyTeamId`, the team the Fanzone is opened with, using **your own id** for that team (the one your app already uses) - Pluggable maps it to the right content:
+  * the language (required) the Fanzone is shown in - `pt`, `en` or `es`;
+  * the team the Fanzone is opened with, using **your own id** for that team (the one your app already uses) - Pluggable maps it to the right content:
     * **Single-team app**: not needed - the Fanzone opens with your team;
     * **Multi-team app** (e.g. a league or a multi-sport club): required - pass the team the user picked in your app (the same one whose topic they are subscribed to, see step 2).
 
-For example, `https://data.fanofthematch.ai/fanzone/?lang=en&companyTeamId=YOUR_TEAM_ID` or `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID&lang=en&companyTeamId=YOUR_TEAM_ID`. The auth token always goes in the header, never in the URL.
+There are two ways to add the Fanzone to your app:
+
+  1. **[Option 1: the SDK loads the Fanzone](#option-1-the-sdk-loads-the-fanzone)** (recommended, since version 5.2.0): you give the SDK the page, the language and the team, and it builds the Fanzone URL and sends the auth token itself;
+  2. **[Option 2: your app loads the Fanzone](#option-2-your-app-loads-the-fanzone)**: your app builds the Fanzone URL and sends the auth token returned by `initialize`.
+
+In both, **do not render a native header or close button around the WebView**: the Fanzone has its own, which calls `onClose`.
+
+#### Option 1: the SDK loads the Fanzone
+
+`FanzoneView` is a SwiftUI view, provided by the SDK, that shows the Fanzone. It takes:
+
+  * `configuration`, a `FanzoneConfiguration` with the `language`, the `companyTeamId` (your own team id) and, to open the Fan of the Match activation of an event, the `eventId` - without it, the Fanzone home is opened;
+  * `onClose`, called when the user closes the Fanzone with its own close button - always pass it, wired to the state that presents the Fanzone;
+  * `onError` (optional), called when the Fanzone cannot be loaded, with one of the codes listed in the [Return codes](#return-codes). As the page did not load, it has no close button: close the Fanzone there.
+
+Also, keep what the Fanzone shows in an object that your views and the `AppDelegate` can reach (it also prevents multiple openings of the Fanzone view). If your app already has its own navigation state, use it instead:
+
+```swift
+import SwiftUI
+import fanmeter_sdk_ios
+
+@MainActor
+final class Fanzone: ObservableObject {
+
+    static let shared = Fanzone()
+    // The language and the team the Fanzone is opened with (the team is only
+    // needed in a multi-team app - set it to nil otherwise).
+    static let FANZONE_LANG = "en"
+    static let FANZONE_COMPANY_TEAM_ID: Int? = YOUR_TEAM_ID
+
+    @Published var isPresented = false
+    private(set) var configuration = FanzoneConfiguration()
+
+    // Opens the Fanzone home page (from a button/banner/navbar) or the FOTM page (from a tapped notification).
+    func open(eventId: Int? = nil) {
+        DispatchQueue.main.async {
+            // Prevent multiple openings: only present it when no previous one is on screen.
+            if(self.isPresented) {
+                return
+            }
+            self.configuration = FanzoneConfiguration(
+                language: Fanzone.FANZONE_LANG,
+                companyTeamId: Fanzone.FANZONE_COMPANY_TEAM_ID,
+                eventId: eventId
+            )
+            self.isPresented = true
+        }
+    }
+}
+```
+
+And present it from your root view:
+
+```swift
+struct RootView: View {
+    @ObservedObject private var fanzone = Fanzone.shared
+
+    var body: some View {
+        ContentView()
+            .fullScreenCover(isPresented: $fanzone.isPresented) {
+                FanzoneView(
+                    configuration: fanzone.configuration,
+                    onClose: { fanzone.isPresented = false },
+                    onError: { code in
+                        NSLog("FanzoneView: \(code)")
+                        fanzone.isPresented = false
+                    }
+                )
+            }
+    }
+}
+```
+
+`EntryPoint.initialize` (step 3) must have run before the Fanzone opens. The SDK loads the Fanzone with the auth token it keeps, and asks the server for a new one when it has expired. `FanzoneView` also installs the Fanmeter bridge and applies `FanmeterWebInterface.configure(_:)` (see step 7).
+
+If your app uses UIKit, or creates the `WKWebView` itself, call `FanmeterWebInterface.loadFanzone(in:configuration:onError:)` on a `WKWebView` with the Fanmeter bridge installed - the one `FanmeterWebInterface.makeWebView()` returns, or your own with `attach(to:onClose:)` (see Option 2):
+
+```swift
+let webView = FanmeterWebInterface.makeWebView()
+FanmeterWebInterface.loadFanzone(
+    in: webView,
+    configuration: FanzoneConfiguration(language: "en", companyTeamId: YOUR_TEAM_ID)
+) { code in
+    NSLog("FanmeterWebInterface.loadFanzone: \(code)")
+}
+```
+
+To reload the Fanzone - e.g. in `webViewWebContentProcessDidTerminate`, when iOS ends the process that shows the page - call `loadFanzone` again, so the auth token is sent again. `FanzoneView` already does it.
+
+Option 1 is available in Swift only: Objective-C apps use Option 2.
+
+#### Option 2: your app loads the Fanzone
+
+Show the Fanzone in a `WKWebView` with the Fanmeter JavaScript bridge installed (`FanmeterWebInterface`), loading it with the auth token returned by `initialize` (as an `Authorization: Bearer` header). These are the URLs of the two pages:
+
+  * `https://data.fanofthematch.ai/fanzone/` - the **Fanzone home**;
+  * `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID` - the **Fan of the Match activation for one event**.
+
+Both URLs take two query parameters: `lang`, the language (required), and `companyTeamId`, the team (see above). For example, `https://data.fanofthematch.ai/fanzone/?lang=en&companyTeamId=YOUR_TEAM_ID` or `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID&lang=en&companyTeamId=YOUR_TEAM_ID`. The auth token always goes in the header, never in the URL.
+
+The `FanzoneWebView` below is our recommended class implementation of a `WKWebView`.
 
 ```swift
 import SwiftUI
 import WebKit
 import fanmeter_sdk_ios
 
-struct FanzoneView: UIViewRepresentable {
+struct FanzoneWebView: UIViewRepresentable {
     let url: URL
     let authToken: String
     let onClose: () -> Void
 
+    /// Holds the SDK bridge alive for as long as the WebView exists.
+    class Coordinator {
+        var interface: FanmeterWebInterface?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        // 1. Install the Fanmeter bridge, exposed to the page as window.FanmeterBridge.
-        FanmeterWebInterface.attach(to: webView, onClose: onClose)
-        // 2. Load the Fanzone URL, passing the token returned by initialize.
+        let configuration = WKWebViewConfiguration()
+        FanmeterWebInterface.configure(configuration)
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        // i. Install the FanmeterWebInterface bridge
+        context.coordinator.interface = FanmeterWebInterface.attach(to: webView, onClose: onClose)
+        // ii. Load the Fanzone URL, passing the token returned by initialize.
         var request = URLRequest(url: url)
         request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
         webView.load(request)
@@ -290,9 +416,10 @@ struct FanzoneView: UIViewRepresentable {
 }
 ```
 
-Then, keep what the Fanzone shows in an object that both your views and the `AppDelegate` can reach (it also prevents multiple openings of the Fanzone view):
+Then, for example, keep what the Fanzone shows in an object that both your views and the `AppDelegate` can reach (it also prevents multiple openings of the Fanzone view). If your app already has its own navigation state, use it instead:
 
 ```swift
+@MainActor
 final class Fanzone: ObservableObject {
 
     static let shared = Fanzone()
@@ -308,17 +435,12 @@ final class Fanzone: ObservableObject {
     @Published var isPresented = false
     private(set) var url = URL(string: Fanzone.FANZONE_URL)!
 
-    // From a button/banner/navbar: the Fanzone home.
-    func openHome() {
-        open("\(Fanzone.FANZONE_URL)?\(Fanzone.FANZONE_PARAMS)")
-    }
-
-    // From a tapped notification: the FOTM activation of the event execute returned.
-    func openEvent(_ eventId: Int) {
-        open("\(Fanzone.FANZONE_URL)fotm?eventId=\(eventId)&\(Fanzone.FANZONE_PARAMS)")
-    }
-
-    private func open(_ address: String) {
+    // Opens the Fanzone home page (from a button/banner/navbar) or the FOTM page (from a tapped notification).
+    func open(eventId: Int? = nil) {
+        var address = "\(Fanzone.FANZONE_URL)?\(Fanzone.FANZONE_PARAMS)"
+        if let eventId = eventId {
+            address = "\(Fanzone.FANZONE_URL)fotm?eventId=\(eventId)&\(Fanzone.FANZONE_PARAMS)"
+        }
         DispatchQueue.main.async {
             // Prevent multiple openings: only present it when no previous one is on screen.
             if(self.isPresented) {
@@ -344,7 +466,7 @@ struct RootView: View {
     var body: some View {
         ContentView()
             .fullScreenCover(isPresented: $fanzone.isPresented) {
-                FanzoneView(url: fanzone.url, authToken: fanzone.authToken ?? "") {
+                FanzoneWebView(url: fanzone.url, authToken: fanzone.authToken ?? "") {
                     fanzone.isPresented = false
                 }
             }
@@ -352,10 +474,11 @@ struct RootView: View {
 }
 ```
 
-Two rules to keep in mind:
+Rules to keep in mind:
 
   * Call `attach(to:onClose:)` **before** loading the page, otherwise the page is left without the bridge;
-  * **Do not render a native header or close button around the WebView**: the Fanzone has its own, which calls `onClose` (in SwiftUI, always pass it, wired to the state that presents the Fanzone, as above).
+  * In SwiftUI, always pass `onClose`, wired to the state that presents the Fanzone, as above;
+  * The auth token returned by `initialize` is valid for 24 hours. If your app may stay open for longer, call `initialize` again before opening the Fanzone, so that it loads with a new token.
 
 If your app uses UIKit, `FanmeterWebInterface.makeWebView()` returns a `WKWebView` with the bridge already installed - load the Fanzone request on it as above. Presented modally, it closes itself without an `onClose`.
 
@@ -364,32 +487,17 @@ If your app uses UIKit, `FanmeterWebInterface.makeWebView()` returns a `WKWebVie
 From a button, a banner or a navbar item, open the Fanzone home:
 
 ```swift
-Fanzone.shared.openHome()
+Fanzone.shared.open()
 ```
 
 ### 7. Enable FanCashback (optional)
 
-FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera, which the `WKWebView` only opens when two things are in place:
+FanCashback is the Fanzone activation where fans earn cashback (FanCoins) on their purchases by scanning the QR code of their invoices. The Fanzone reads the QR code with the device camera, which the `WKWebView` only opens when you declare the camera usage in your app's `Info.plist` - without it, iOS denies every camera request:
 
-1. Declare the camera usage in your app's `Info.plist` - without it, iOS denies every camera request:
-
-    ```xml
-    <key>NSCameraUsageDescription</key>
-    <string>Camera access is required to scan the QR code of your invoices!</string>
-    ```
-
-2. Prepare the configuration of the Fanzone's `WKWebView` with `FanmeterWebInterface.configure(_:)`, **before** creating it (step 5):
-
-    ```swift
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        // Lets the Fanzone show the camera inside the page.
-        FanmeterWebInterface.configure(configuration)
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        FanmeterWebInterface.attach(to: webView, onClose: onClose)
-        // ...
-    }
-    ```
+```xml
+<key>NSCameraUsageDescription</key>
+<string>Camera access is required to scan the QR code of your invoices!</string>
+```
 
 You do not need to request the camera permission yourself: the first time the Fanzone opens the camera, iOS asks the user for it. The `WKWebView` is only given the camera - any other request, such as the microphone, is denied.
 
@@ -397,7 +505,7 @@ Rules to keep in mind:
 
   * Call `configure(_:)` before creating the `WKWebView`: the configuration is copied when the WebView is created, so later changes have no effect. Without it, the iPhone shows the camera in a fullscreen player instead of the page, and the QR code is not read;
   * `attach(to:onClose:)` sets the Fanmeter UI delegate (`FanmeterWebUIDelegate`), so the WebView does not ask for the camera a second time. It only does so when the `WKWebView` has no `uiDelegate` yet: if you need a delegate of your own, extend `FanmeterWebUIDelegate` - otherwise, the camera still works, but the user is asked twice;
-  * `FanmeterWebInterface.makeWebView()` already applies `configure(_:)`.
+  * `FanzoneView` and `FanmeterWebInterface.makeWebView()` already apply `configure(_:)`.
 
 ## Build your own UI
 
@@ -496,10 +604,12 @@ The possible `state` values are listed in the [Participation states](#participat
 | `FanmeterWebInterface.attach(to:onClose:)` | Installs the Fanmeter bridge on your `WKWebView`. | The bridge (safe to ignore). |
 | `FanmeterWebInterface.makeWebView()` | Creates a `WKWebView` with the Fanmeter bridge installed. | The `WKWebView`. |
 | `FanmeterWebInterface.configure(_:)` | Prepares your `WKWebView`'s configuration so the Fanzone can open the camera (FanCashback). | - |
+| `FanmeterWebInterface.loadFanzone(in:configuration:onError:)` | Loads the Fanzone in your `WKWebView`, with the auth token. Since version 5.2.0. | Error codes, through `onError`. |
+| `FanzoneView` | SwiftUI view that shows the Fanzone, loaded by the SDK. Since version 5.2.0. | Error codes, through `onError`. |
 
 ### Callback threads
 
-Since version 5.1.2, the callbacks of `initialize`, `execute`, `getEventData`, `startService`, `stopService` and `subscribeUserParticipationListener` always run on the main thread, so you can update your UI (or any `@MainActor` state, in Swift 6) directly from them. The callbacks of `isServiceRunning` and `unsubscribeUserParticipationListener` run before the method returns, on the thread that called it.
+Since version 5.1.2, the callbacks of `initialize`, `execute`, `getEventData`, `startService`, `stopService` and `subscribeUserParticipationListener` always run on the main thread, so you can update your UI (or any `@MainActor` state, in Swift 6) directly from them. The callbacks of `isServiceRunning` and `unsubscribeUserParticipationListener` run before the method returns, on the thread that called it. The `onClose` and `onError` callbacks of `FanzoneView` and `FanmeterWebInterface.loadFanzone` also run on the main thread.
 
 In earlier versions, some callbacks may run on a background thread, which crashes Swift 6 apps that touch `@MainActor` state inside them. Move that code to the main thread with `DispatchQueue.main.async { ... }`.
 
@@ -522,6 +632,11 @@ The `execute` and `startService` methods return the following values:
   * -96, failed to get event data;
   * -97, failed to start the Fanmeter service;
   * -98, another Fanmeter service is already running.
+
+The `onError` callback of `FanzoneView` and `FanmeterWebInterface.loadFanzone` returns the following values:
+  * -89, SDK not initialized;
+  * -90, invalid Fanzone URL;
+  * -96, failed to get the auth token (e.g. no network or a timeout).
 
 ### Participation states
 
