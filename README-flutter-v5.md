@@ -60,12 +60,12 @@ For iOS, add the **Background Modes** capability and enable **Location Updates**
 <key>NSLocationTemporaryUsageDescriptionDictionary</key>
 <dict>
    <key>PreciseLocationRequired</key>
-   <string>Access to precise location is required during Fanmeter events!</string>
+   <string>Your precise location is needed while you take part in a Fan of the Match event, to measure your engagement.</string>
 </dict>
 <key>NSLocationAlwaysUsageDescription</key>
-<string>Location access is required to participate in Fanmeter events!</string>
+<string>Your location is used while you take part in a Fan of the Match event, to measure your engagement.</string>
 <key>NSLocationWhenInUseUsageDescription</key>
-<string>Location access is required to participate in Fanmeter events!</string>
+<string>Your location is used while you take part in a Fan of the Match event, to measure your engagement.</string>
 ```
 
 ### Google Play policy declarations
