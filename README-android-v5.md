@@ -16,6 +16,8 @@ The Fanmeter SDK is the one responsible for enabling Fanmeter in any mobile appl
   + [4. Handle Fanmeter notifications](#4-handle-fanmeter-notifications)
 + [Plug-&-Play UI](#plug--play-ui)
   + [5. Add the Fanzone screen](#5-add-the-fanzone-screen)
+    + [Option 1: the SDK loads the Fanzone](#option-1-the-sdk-loads-the-fanzone)
+    + [Option 2: your app loads the Fanzone](#option-2-your-app-loads-the-fanzone)
   + [6. Open the Fanzone from your app](#6-open-the-fanzone-from-your-app)
   + [7. Enable FanCashback (optional)](#7-enable-fancashback-optional)
 + [Build your own UI](#build-your-own-ui)
@@ -105,7 +107,7 @@ The [Fanmeter SDK](https://central.sonatype.com/artifact/io.github.pluggableai/f
 ```gradle
 dependencies {
     // ...
-    implementation 'io.github.pluggableai:fanmeter:5.0.4'
+    implementation 'io.github.pluggableai:fanmeter:5.1.0'
 }
 ```
 
@@ -119,7 +121,7 @@ Then, sync your project with the Gradle files. The libraries the SDK depends on 
 ```java
 EntryPoint.INSTANCE.execute(this, getIntent().getExtras(), null, (code, eventId) -> {
     if(eventId != null) {
-        openFanzoneForEvent(eventId);
+        openFanzone(eventId);
     }
     return Unit.INSTANCE;
 });
@@ -195,8 +197,8 @@ private const val FCM_TOKEN: String = "fcm_token"
 private const val FANMETER_LOG: Boolean = false
 
 // ...
-// Plug-&-Play UI: keep the auth token at a scope both your init flow and the Fanzone view can
-// reach, since the Fanzone (step 5) needs it to load its page.
+// Plug-&-Play UI, Option 2 of step 5: keep the auth token at a scope both your init flow and the
+// Fanzone view can reach, since your app loads the Fanzone page with it. Option 1 does not need it.
 private var authToken: String? = null
 
 val initializeDataMap = mapOf(
@@ -240,7 +242,7 @@ Additional parameters:
 
 The `execute` method is called when a Fanmeter notification is tapped. Tapping either the push displayed by the system or the local notification launched by `launchFanmeterNotification` (below) opens your app's launcher activity (unless a NOTIFICATION_CLASS_RESPONSE is set) with the notification data as the intent's extras, so a single handler covers both. It does not open any view itself - its callback returns a `(code, eventId)` pair and, when `eventId` is not null, your app is responsible for opening the screen of that event: the Fanzone, in the Plug-&-Play UI, or your own event screen, in the Build your own UI.
 
-Call it both when the activity is created, for when the tap launched the app, and in `onNewIntent`, for when the activity was already running. Since the Fanzone needs the auth token, on creation call it once `initialize` has returned. When the activity was not opened by a Fanmeter notification, `execute` just returns an error code (e.g., -91) and nothing happens.
+Call it both when the activity is created, for when the tap launched the app, and in `onNewIntent`, for when the activity was already running. Since the Fanzone needs the SDK initialized, on creation call it once `initialize` has returned. When the activity was not opened by a Fanmeter notification, `execute` just returns an error code (e.g., -91) and nothing happens.
 
 ```kotlin
 import com.pluggableai.fanmeter.EntryPoint
@@ -277,7 +279,7 @@ class MainActivity : ComponentActivity() {
             // is responsible for opening the screen of that event.
             if(eventId != null) {
                 // Plug-&-Play UI (step 5). In the Build your own UI, open your own event screen instead.
-                openFanzoneForEvent(eventId)
+                openFanzone(eventId)
             }
         }
     }
@@ -344,19 +346,126 @@ The possible `code` values are listed in the [Return codes](#return-codes).
 
 ### 5. Add the Fanzone screen
 
-Fanzone is Pluggable's web-based activation interface - it is the view you present to your fans. Show it in a `WebView` with the Fanmeter JavaScript bridge installed (`FanmeterWebInterface`) and the Fanmeter WebView client (`FanmeterWebViewClient`), loading it with the auth token returned by `initialize` (as an `Authorization: Bearer` header). There are two URLs to open, depending on how the user got there:
+Fanzone is Pluggable's web-based activation interface - it is the view you present to your fans. It opens on one of two pages, depending on how the user got there:
 
-  * `https://data.fanofthematch.ai/fanzone/` - the **Fanzone home**, opened from your app itself (a button, a banner, a navbar item);
-  * `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID` - the **Fan of the Match activation for one event**, opened from a tapped Fanmeter notification, using the event id that `execute` returned.
+  * the **Fanzone home**, opened from your app itself (from a button, a banner and/or a navbar item);
+  * the **Fan of the Match page**, opened from a tapped Fanmeter notification, using the event id that `execute` returned.
 
-Both URLs take two query parameters:
+On both pages, you set:
 
-  * `lang` (required), the language the Fanzone is shown in - `pt`, `en` or `es`;
-  * `companyTeamId`, the team the Fanzone is opened with, using **your own id** for that team (the one your app already uses) - Pluggable maps it to the right content:
+  * the language (required) the Fanzone is shown in - `pt`, `en` or `es`;
+  * the team the Fanzone is opened with, using **your own id** for that team (the one your app already uses) - Pluggable maps it to the right content:
     * **Single-team app**: not needed - the Fanzone opens with your team;
     * **Multi-team app** (e.g. a league or a multi-sport club): required - pass the team the user picked in your app (the same one whose topic they are subscribed to, see step 2).
 
-For example, `https://data.fanofthematch.ai/fanzone/?lang=en&companyTeamId=YOUR_TEAM_ID` or `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID&lang=en&companyTeamId=YOUR_TEAM_ID`. The auth token always goes in the header, never in the URL.
+There are two ways to load the Fanzone in your app:
+
+  1. **[Option 1: the SDK loads the Fanzone](#option-1-the-sdk-loads-the-fanzone)** (recommended, since version 5.1.0): you give the SDK the page, the language and the team, and it builds the Fanzone URL and sends the auth token itself;
+  2. **[Option 2: your app loads the Fanzone](#option-2-your-app-loads-the-fanzone)**: your app builds the Fanzone URL and sends the auth token returned by `initialize`.
+
+In both, show the Fanzone in a `WebView` with the Fanmeter WebView client (`FanmeterWebViewClient`) and the Fanmeter JavaScript bridge (`FanmeterWebInterface`) installed. Rules to keep in mind:
+
+  * Use the `FanmeterWebViewClient`: with the default one, when the system reclaims the WebView's renderer, Android kills the whole app process - and the running Fanmeter service with it. If you need a client of your own, extend `FanmeterWebViewClient` (or, if you cannot replace the existing one, call `FanmeterWebViewClient.protect(webView)` after it is set);
+  * Call `FanmeterWebViewClient.destroy(webView)` in the Activity's `onDestroy`;
+  * Add the `FanmeterWebInterface` **before** loading the Fanzone, with the name `FanmeterBridge`, and pass it the `Activity` itself, which the SDK uses to ask for the location permissions and to turn on the GPS;
+  * **Do not render a native header or close button around the WebView**: the Fanzone has its own, which finishes the Activity. If the WebView is not the whole Activity (e.g., a Fragment), pass an `onClose` callback to `FanmeterWebInterface`, which is invoked instead.
+
+When the host is a `ComponentActivity` (such as `AppCompatActivity`), the system back walks the Fanzone's own navigation first and then leaves the screen.
+
+#### Option 1: the SDK loads the Fanzone
+
+`FanmeterWebInterface.loadFanzone` loads the Fanzone in your `WebView`. It takes:
+
+  * `webView`, the Fanzone's `WebView`, with the client and the bridge already set;
+  * `configuration`, a `FanzoneConfiguration` with the `language`, the `companyTeamId` (your own team id) and, to open the Fan of the Match activation of an event, the `eventId` - without it, the Fanzone home is opened;
+  * `onError` (optional), called on the main thread when the Fanzone cannot be loaded, with one of the codes listed in the [Return codes](#return-codes). As the page did not load, it has no close button: close the Fanzone there.
+
+```kotlin
+import android.os.Bundle
+import android.util.Log
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import com.pluggableai.fanmeter.FanmeterWebInterface
+import com.pluggableai.fanmeter.FanmeterWebViewClient
+import com.pluggableai.fanmeter.FanzoneConfiguration
+
+class FanzoneActivity : ComponentActivity() {
+
+    companion object {
+        private const val TAG = "FanzoneActivity"
+        // The language and the team the Fanzone is opened with (the team is only
+        // needed in a multi-team app - set it to null otherwise).
+        const val FANZONE_LANG = "en"
+        val FANZONE_COMPANY_TEAM_ID: Int? = YOUR_TEAM_ID
+        const val EXTRA_EVENT_ID = "eventId"
+    }
+
+    private var webView: WebView? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val webView = WebView(this)
+        // 1. Use the Fanmeter client, closing the screen if the system reclaims the WebView's renderer.
+        webView.webViewClient = FanmeterWebViewClient {
+            this.webView = null
+            finish()
+        }
+        webView.settings.javaScriptEnabled = true
+        // 2. Install the Fanmeter bridge, exposed to the page as window.FanmeterBridge.
+        webView.addJavascriptInterface(FanmeterWebInterface(this, webView), "FanmeterBridge")
+        // 3. Let the SDK load the Fanzone: the FOTM page of the event, when one is given, or the home.
+        val eventId = if(intent.hasExtra(EXTRA_EVENT_ID)) intent.getLongExtra(EXTRA_EVENT_ID, 0) else null
+        val configuration = FanzoneConfiguration(FANZONE_LANG, FANZONE_COMPANY_TEAM_ID, eventId)
+        FanmeterWebInterface.loadFanzone(webView, configuration) { code ->
+            Log.d(TAG, "FanmeterWebInterface.loadFanzone: $code")
+            finish()
+        }
+        setContentView(webView)
+        this.webView = webView
+    }
+
+    override fun onDestroy() {
+        // 4. Tear the WebView down.
+        webView?.let { FanmeterWebViewClient.destroy(it) }
+        webView = null
+        super.onDestroy()
+    }
+}
+```
+
+Do not forget to declare it in your app's manifest, inside the application tag:
+
+```xml
+<activity
+    android:name=".FanzoneActivity"
+    android:exported="false" />
+```
+
+Then, open it with a small helper, used both from your app (step 6) and from a tapped notification (step 4). It also prevents multiple openings of the Fanzone view:
+
+```kotlin
+// Opens the Fanzone home page (from a button/banner/navbar) or the FOTM page (from a tapped notification).
+private fun openFanzone(eventId: Long? = null) {
+    val intent = Intent(this, FanzoneActivity::class.java)
+    eventId?.let { intent.putExtra(FanzoneActivity.EXTRA_EVENT_ID, it) }
+    // Prevents a second Fanzone from being opened on top of one that is already on screen.
+    intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    startActivity(intent)
+}
+```
+
+`EntryPoint.initialize` (step 3) must have run before the Fanzone opens. The SDK loads the Fanzone with the auth token it keeps, and asks the server for a new one when it has expired.
+
+To reload the Fanzone, call `loadFanzone` again rather than `WebView.reload()`, so the auth token is sent again. When the system reclaims the WebView's renderer, the `WebView` is destroyed: to show the Fanzone again, create a new `WebView` and call `loadFanzone` on it.
+
+#### Option 2: your app loads the Fanzone
+
+Load the Fanzone with the auth token returned by `initialize` (as an `Authorization: Bearer` header). These are the URLs of the two pages:
+
+  * `https://data.fanofthematch.ai/fanzone/` - the **Fanzone home**;
+  * `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID` - the **Fan of the Match activation for one event**.
+
+Both URLs take two query parameters: `lang`, the language (required), and `companyTeamId`, the team (see above). For example, `https://data.fanofthematch.ai/fanzone/?lang=en&companyTeamId=YOUR_TEAM_ID` or `https://data.fanofthematch.ai/fanzone/fotm?eventId=EVENT_ID&lang=en&companyTeamId=YOUR_TEAM_ID`. The auth token always goes in the header, never in the URL.
 
 ```kotlin
 import android.os.Bundle
@@ -407,19 +516,19 @@ class FanzoneActivity : ComponentActivity() {
 }
 ```
 
-Do not forget to declare it in your app's manifest, inside the application tag:
-
-```xml
-<activity
-    android:name=".FanzoneActivity"
-    android:exported="false" />
-```
-
-Then, open it with a small helper, used both from your app (step 6) and from a tapped notification (step 4). It also prevents multiple openings of the Fanzone view:
+Declare it in your app's manifest, as in Option 1. Then, open it with a small helper, used both from your app (step 6) and from a tapped notification (step 4). It also prevents multiple openings of the Fanzone view:
 
 ```kotlin
-// Opens the Fanzone screen with a given URL and the token returned by initialize.
-private fun openFanzone(url: String) {
+// Opens the Fanzone home page (from a button/banner/navbar) or the FOTM page (from a tapped notification).
+private fun openFanzone(eventId: Long? = null) {
+    if(authToken == null) {
+        Log.d(TAG, "Cannot open the Fanzone without an auth token - initialize first.")
+        return
+    }
+    var url = "${FanzoneActivity.FANZONE_URL}?${FanzoneActivity.FANZONE_PARAMS}"
+    if(eventId != null) {
+        url = "${FanzoneActivity.FANZONE_URL}fotm?eventId=$eventId&${FanzoneActivity.FANZONE_PARAMS}"
+    }
     val intent = Intent(this, FanzoneActivity::class.java)
     intent.putExtra(FanzoneActivity.EXTRA_URL, url)
     intent.putExtra(FanzoneActivity.EXTRA_TOKEN, authToken)
@@ -427,28 +536,16 @@ private fun openFanzone(url: String) {
     intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
     startActivity(intent)
 }
-
-// From a button/banner/navbar: the Fanzone home.
-private fun openFanzoneHome() = openFanzone("${FanzoneActivity.FANZONE_URL}?${FanzoneActivity.FANZONE_PARAMS}")
-// From a tapped notification: the FOTM activation of the event execute returned.
-private fun openFanzoneForEvent(eventId: Long) = openFanzone("${FanzoneActivity.FANZONE_URL}fotm?eventId=$eventId&${FanzoneActivity.FANZONE_PARAMS}")
 ```
 
-Rules to keep in mind:
-
-  * Use the `FanmeterWebViewClient`: with the default one, when the system reclaims the WebView's renderer, Android kills the whole app process - and the running Fanmeter service with it. If you need a client of your own, extend `FanmeterWebViewClient` (or, if you cannot replace the existing one, call `FanmeterWebViewClient.protect(webView)` after it is set);
-  * Call `FanmeterWebViewClient.destroy(webView)` in the Activity's `onDestroy`;
-  * Add the `FanmeterWebInterface` **before** calling `loadUrl`, with the name `FanmeterBridge`, and pass it the `Activity` itself, which the SDK uses to ask for the location permissions and to turn on the GPS;
-  * **Do not render a native header or close button around the WebView**: the Fanzone has its own, which finishes the Activity. If the WebView is not the whole Activity (e.g., a Fragment), pass an `onClose` callback to `FanmeterWebInterface`, which is invoked instead.
-
-When the host is a `ComponentActivity` (such as `AppCompatActivity`), the system back walks the Fanzone's own navigation first and then leaves the screen.
+The auth token returned by `initialize` is valid for 24 hours. If your app may stay open for longer, call `initialize` again before opening the Fanzone, so that it loads with a new token.
 
 ### 6. Open the Fanzone from your app
 
 From a button, a banner or a navbar item, open the Fanzone home:
 
 ```kotlin
-openFanzoneHome()
+openFanzone()
 ```
 
 ### 7. Enable FanCashback (optional)
@@ -594,6 +691,7 @@ The possible `state` values are listed in the [Participation states](#participat
 | `EntryPoint.subscribeUserParticipationListener` | Notifies every change in the user's participation in an event. | A participation state. |
 | `EntryPoint.unsubscribeUserParticipationListener` | Cancels the listener of an event (or all of them). | Always 1. |
 | `FanmeterWebInterface` | The Fanmeter bridge to add to the Fanzone's `WebView`. | - |
+| `FanmeterWebInterface.loadFanzone` | Loads the Fanzone in your `WebView`, with the auth token. Since version 5.1.0. | Error codes, through `onError`. |
 | `FanmeterWebViewClient` | The client the Fanzone's `WebView` must use. | - |
 | `FanmeterWebChromeClient` | The chrome client that grants the camera to the Fanzone (FanCashback). | - |
 
@@ -613,6 +711,11 @@ The `execute` and `startService` methods return the following values:
   * -96, failed to get event data;
   * -97, failed to start the Fanmeter service;
   * -98, another Fanmeter service is already running.
+
+The `onError` callback of `FanmeterWebInterface.loadFanzone` returns the following values:
+  * -89, SDK not initialized;
+  * -90, invalid Fanzone URL;
+  * -96, failed to get the auth token (e.g. no network or a timeout).
 
 ### Participation states
 
